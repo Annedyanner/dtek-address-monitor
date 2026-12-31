@@ -1,0 +1,51 @@
+name: Check DTEK address statuses
+
+on:
+  schedule:
+    - cron: '*/30 * * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: check-addresses
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v5
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Install Chromium
+        timeout-minutes: 4
+        run: |
+          npx playwright install chromium
+          CHROME=$(node -e "import('playwright').then(p=>console.log(p.chromium.executablePath()))")
+          test -x "$CHROME"
+          MISSING=$(ldd "$CHROME" | grep 'not found' || true)
+          if [ -n "$MISSING" ] || ! command -v xvfb-run >/dev/null; then
+            sudo rm -f /etc/apt/sources.list.d/google-chrome*.list \
+                       /etc/apt/sources.list.d/google-chrome*.sources
+            sudo apt-get -o Acquire::Retries=3 update
+            sudo apt-get install -y --no-install-recommends xvfb
+            npx playwright install-deps chromium
+          fi
+
+      - name: Check address statuses
+        env:
+          HEADFUL: '1'
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          BOT_API_URL: ${{ secrets.BOT_API_URL }}
+          BOT_SECRET: ${{ secrets.BOT_SECRET }}
+          STREET_DELAY_MS: '2500'
+          PAGE_TIMEOUT_MS: '45000'
+        run: xvfb-run -a node monitor.js
