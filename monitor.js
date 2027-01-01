@@ -67,7 +67,7 @@ const fetchTargets = async () => {
   return { city, streets };
 };
 
-const postStreetStatus = async (street, houses) => {
+const postStreetStatus = async (idx, street, houses) => {
   const res = await fetch(`${botApiUrl}/${botSecret}/dtek-address-status`, {
     method: 'POST',
     signal: AbortSignal.timeout(20000),
@@ -80,9 +80,7 @@ const postStreetStatus = async (street, houses) => {
   });
 
   if (!res.ok) {
-    const text = await res.text().catch(() => '');
-
-    throw new Error(`POST status failed for ${street}: HTTP ${res.status} ${text.slice(0, 120)}`);
+    throw new Error(`POST status failed for target #${idx}: HTTP ${res.status}`);
   }
 
   return res.json();
@@ -125,11 +123,11 @@ const main = async () => {
   const { city, streets } = await fetchTargets();
 
   if (streets.length === 0) {
-    console.log('No active electricity streets to check.');
+    console.log('No active electricity targets to check.');
     return;
   }
 
-  console.log(`Checking ${streets.length} street(s) in ${city}`);
+  console.log(`Checking ${streets.length} target(s)`);
 
   const browser = await chromium.launch({
     headless: !headful,
@@ -189,6 +187,7 @@ const main = async () => {
     let failCount = 0;
 
     for (let i = 0; i < streets.length; i++) {
+      const idx = i + 1;
       const street = streets[i];
 
       if (i > 0) await sleep(streetDelayMs);
@@ -211,7 +210,7 @@ const main = async () => {
           }
         }
 
-        console.warn(`Attempt ${attempt} failed for "${street}": HTTP ${res.status}`);
+        console.warn(`Attempt ${attempt} failed for target #${idx}: HTTP ${res.status}`);
 
         if (attempt < 2) await sleep(5000);
       }
@@ -222,11 +221,11 @@ const main = async () => {
       }
 
       const housesCount = Object.keys(parsed).length;
-      const result = await postStreetStatus(street, parsed);
+      const result = await postStreetStatus(idx, street, parsed);
 
       okCount += 1;
       console.log(JSON.stringify({
-        street,
+        target: idx,
         housesCount,
         alertsSent: result.alertsSent,
         updatedKeys: result.updatedKeys,
